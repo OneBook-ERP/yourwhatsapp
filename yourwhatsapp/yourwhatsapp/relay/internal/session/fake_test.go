@@ -15,8 +15,10 @@ import (
 	"go.mau.fi/whatsmeow/proto/waAdv"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waWeb"
 	wastore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 
 	"yourwhatsapp/relay/internal/config"
@@ -57,6 +59,10 @@ type fakeClient struct {
 	presences   []types.ChatPresence
 	uploads     []whatsmeow.MediaType
 	download    []byte
+	anchors     []types.MessageInfo // every BuildHistorySyncRequest anchor
+	anchorCount []int
+	peerSent    []*waE2E.Message
+	peerErr     error
 	downloadErr error
 	downloads   int
 	pairPhone   string
@@ -426,4 +432,33 @@ func mustJID(s string) types.JID {
 		panic(err)
 	}
 	return jid
+}
+
+func (f *fakeClient) BuildHistorySyncRequest(last *types.MessageInfo, count int) *waE2E.Message {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.anchors = append(f.anchors, *last)
+	f.anchorCount = append(f.anchorCount, count)
+	return &waE2E.Message{}
+}
+
+func (f *fakeClient) SendPeerMessage(_ context.Context, msg *waE2E.Message) (whatsmeow.SendResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.peerErr != nil {
+		return whatsmeow.SendResponse{}, f.peerErr
+	}
+	f.peerSent = append(f.peerSent, msg)
+	return whatsmeow.SendResponse{}, nil
+}
+
+func (f *fakeClient) ParseWebMessage(chat types.JID, web *waWeb.WebMessageInfo) (*events.Message, error) {
+	return &events.Message{
+		Info: types.MessageInfo{
+			MessageSource: types.MessageSource{Chat: chat, Sender: chat, IsFromMe: web.GetKey().GetFromMe()},
+			ID:            web.GetKey().GetID(),
+			Timestamp:     time.Unix(int64(web.GetMessageTimestamp()), 0),
+		},
+		Message: web.GetMessage(),
+	}, nil
 }

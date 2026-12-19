@@ -4,7 +4,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import random_string
 
-from yourwhatsapp.yourwhatsapp import alerts
+from yourwhatsapp.yourwhatsapp import alerts, history
 from yourwhatsapp.yourwhatsapp.relay_client import relay_settings
 from yourwhatsapp.yourwhatsapp.routing import (
 	repoint_default_accounts,
@@ -82,6 +82,21 @@ class WhatsAppAccount(Document):
 		self._check_admin()
 		self._relay_post("logout")
 		set_account_status(self.name, "Disconnected", reason="manual", connected_at=None)
+
+	@frappe.whitelist()
+	def fetch_older_messages(self, number: str, from_date: str | None = None):
+		"""Queue a throttled walk back through one customer's chat on this number."""
+		self._check_admin()
+		if self.status != "Active":
+			frappe.throw(_("This account must be connected to fetch messages."))
+		frappe.enqueue(
+			history.FETCH_METHOD,
+			queue="long",
+			account=self.name,
+			number=number,
+			from_date=from_date,
+			timeout=1800,
+		)
 
 	def _proxy_body(self):
 		# "" clears the relay's stored proxy; null would keep it. A change

@@ -27,6 +27,8 @@ type fakeManager struct {
 	pairErr    error
 	sendErr    *session.SendError
 	sendReq    session.SendRequest
+	historyReq session.HistoryRequest
+	historyErr *session.SendError
 }
 
 func (f *fakeManager) Start(_ context.Context, id string, proxy *string) (string, error) {
@@ -47,6 +49,11 @@ func (f *fakeManager) Logout(context.Context, string) error { return session.Err
 func (f *fakeManager) Send(_ context.Context, req session.SendRequest) *session.SendError {
 	f.sendReq = req
 	return f.sendErr
+}
+
+func (f *fakeManager) RequestHistory(_ context.Context, req session.HistoryRequest) *session.SendError {
+	f.historyReq = req
+	return f.historyErr
 }
 
 // newServer serves an env-mode relay keyed with testKey.
@@ -288,4 +295,35 @@ func doWithKey(h http.Handler, method, path, key string) *httptest.ResponseRecor
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec
+}
+
+func TestHistoryAccepted202(t *testing.T) {
+	fm := &fakeManager{}
+	h, _ := newServer(t, fm)
+	body := `{"number":"919876543210","message_id":"WAID-1","from_me":true,"timestamp":1760000000,"count":30}`
+	rec := do(h, "POST", "/session/a/history", body, true)
+	if rec.Code != 202 || decode(t, rec)["state"] != "requested" {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+	r := fm.historyReq
+	if r.SessionID != "a" || r.Number != "919876543210" || r.MessageID != "WAID-1" || !r.FromMe ||
+		r.Timestamp.Unix() != 1760000000 || r.Count != 30 {
+		t.Fatalf("request not passed through: %+v", r)
+	}
+}
+
+func TestHistoryErrorMapping(t *testing.T) {
+	fm := &fakeManager{historyErr: &session.SendError{Code: session.CodeSessionUnavailable, HTTP: 409, Detail: "down"}}
+	h, _ := newServer(t, fm)
+	rec := do(h, "POST", "/session/a/history", `{"number":"1","message_id":"x","timestamp":1}`, true)
+	if rec.Code != 409 || decode(t, rec)["error"] != session.CodeSessionUnavailable {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestHistoryNeedsAPIKey(t *testing.T) {
+	h, _ := newServer(t, &fakeManager{})
+	if rec := do(h, "POST", "/session/a/history", `{}`, false); rec.Code != 401 {
+		t.Fatalf("got %d", rec.Code)
+	}
 }

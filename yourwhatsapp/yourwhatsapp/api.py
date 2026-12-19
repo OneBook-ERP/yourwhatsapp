@@ -3,7 +3,7 @@ import hmac
 import frappe
 from frappe.utils import get_datetime, now_datetime
 
-from yourwhatsapp.yourwhatsapp import alerts
+from yourwhatsapp.yourwhatsapp import alerts, history
 from yourwhatsapp.yourwhatsapp.relay_client import RELAY_RESTARTED, increment_daily_count
 from yourwhatsapp.yourwhatsapp.routing import (
 	mark_disconnected,
@@ -98,6 +98,49 @@ def inbound_message(
 		_save_inbound_media_or_note(doc, media_base64, media_mimetype, media_filename)
 
 	return {"name": doc.name}
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])  # nosemgrep: guest-whitelisted-method
+def history_message(
+	session_id: str,
+	from_number: str,
+	timestamp: int,
+	message_id: str,
+	from_me: bool = False,
+	content_type: str = "text",
+	message: str = "",
+	is_reply: bool = False,
+	reply_to_message_id: str | None = None,
+	media_base64: str | None = None,
+	media_mimetype: str | None = None,
+	media_filename: str | None = None,
+	from_lid: bool = False,
+):
+	"""An old message recovered from the phone; see history.import_message."""
+	_verify_relay_key()
+	frappe.set_user("Administrator")  # nosemgrep: frappe-semgrep-rules.rules.security.frappe-setuser
+
+	account = frappe.db.get_value("WhatsApp Account", {"session_id": session_id}, "name")
+	if not account:
+		frappe.throw(f"No WhatsApp Account found for session {session_id}", frappe.DoesNotExistError)
+
+	doc = history.import_message(
+		account,
+		{
+			"from_number": from_number,
+			"timestamp": timestamp,
+			"message_id": message_id,
+			"from_me": from_me,
+			"content_type": content_type,
+			"message": message,
+			"is_reply": is_reply,
+			"reply_to_message_id": reply_to_message_id,
+			"from_lid": from_lid,
+		},
+	)
+	if doc and media_base64:
+		_save_inbound_media_or_note(doc, media_base64, media_mimetype, media_filename)
+	return {"name": doc.name if doc else None}
 
 
 def _save_inbound_media_or_note(doc, media_base64: str, mimetype: str | None, filename: str | None):

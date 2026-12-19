@@ -9,6 +9,7 @@ frappe.ui.form.on("WhatsApp Account", {
 		// A linked, live number needs no pairing: only Pause / Logout apply.
 		if (frm.doc.status !== "Active") add_connect_button(frm);
 		add_session_buttons(frm);
+		if (frm.doc.status === "Active") add_fetch_button(frm);
 
 		if (frm.doc.status === "Disconnected" && frm.doc.qr_code && !frm._qr_poll_active) {
 			poll_until_connected(frm);
@@ -42,6 +43,25 @@ function add_session_buttons(frm) {
 		frappe.confirm(
 			__("Log this account out of WhatsApp? It will have to be paired again."),
 			() => frm.call("logout").then(() => frm.reload_doc())
+		);
+	});
+}
+
+function add_fetch_button(frm) {
+	frm.add_custom_button(__("Fetch older messages"), () => {
+		frappe.prompt(
+			[
+				{ fieldname: "number", label: __("Customer number"), fieldtype: "Data", reqd: 1 },
+				{ fieldname: "from_date", label: __("Go back to"), fieldtype: "Date" },
+			],
+			(values) =>
+				frm.call("fetch_older_messages", values).then(() =>
+					frappe.show_alert({
+						message: __("Fetching in the background. Messages appear in the chat as the phone sends them."),
+						indicator: "blue",
+					})
+				),
+			__("Fetch older messages")
 		);
 	});
 }

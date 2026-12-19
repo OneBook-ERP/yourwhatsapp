@@ -63,6 +63,7 @@ Every route except `/health`, `POST /claim` and `GET /info` needs the `x-api-key
 | `POST /session/:id/start` | Optional `{"proxy": ...}` (`""` clears the stored proxy, absent/`null` keeps it). Creates the account if new; connects if paired, otherwise starts the QR flow. Idempotent: on a connected session it returns `connected` and pushes `Active` to Frappe again. |
 | `POST /session/:id/pair-code` | `{"phone": "+91 98765 43210"}` returns `{"code": "ABCD-1234"}`. Session must be unpaired. |
 | `GET /session/:id/status` | `{"status", "jid", "phone"}` |
+| `POST /session/:id/history` | `{"number", "message_id", "from_me", "timestamp", "count"}` asks the phone for up to 50 messages before that one. Returns 202; the answer arrives as `history_message` callbacks (both directions, original timestamps). The phone must be online and still hold the messages. |
 | `POST /session/:id/pause` | Disconnect and do not restore on boot. |
 | `POST /session/:id/resume` | Optional `{"proxy": ...}`. Returns `{"ok": true, "status": ...}`. |
 | `POST /session/:id/logout` | Unlink the device from WhatsApp, delete its keys and clear the pause. |

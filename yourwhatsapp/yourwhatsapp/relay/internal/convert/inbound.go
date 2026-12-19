@@ -35,8 +35,16 @@ func IsDirectChat(jid types.JID) bool {
 // non-nil when the message carries an attachment to download. ok is false for
 // messages the relay does not forward.
 func Inbound(sessionID string, evt *events.Message, resolvePN func(types.JID) (types.JID, bool)) (p InboundPayload, media whatsmeow.DownloadableMessage, ok bool) {
+	if evt.Info.IsFromMe {
+		return p, nil, false
+	}
+	return convertDirect(sessionID, evt, resolvePN)
+}
+
+// convertDirect converts a 1:1 chat message in either direction.
+func convertDirect(sessionID string, evt *events.Message, resolvePN func(types.JID) (types.JID, bool)) (p InboundPayload, media whatsmeow.DownloadableMessage, ok bool) {
 	msg := evt.Message
-	if evt.Info.IsFromMe || evt.IsEdit || msg == nil || !IsDirectChat(evt.Info.Chat) {
+	if evt.IsEdit || msg == nil || !IsDirectChat(evt.Info.Chat) {
 		return p, nil, false
 	}
 	if msg.GetProtocolMessage() != nil || msg.GetReactionMessage() != nil || msg.GetEncReactionMessage() != nil {

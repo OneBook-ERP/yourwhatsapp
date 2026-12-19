@@ -7,8 +7,10 @@ import (
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waWeb"
 	wastore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
 )
 
 // WAClient is the subset of *whatsmeow.Client the relay uses.
@@ -29,6 +31,9 @@ type WAClient interface {
 	Download(ctx context.Context, msg whatsmeow.DownloadableMessage) ([]byte, error)
 	SetProxyAddress(addr string, opts ...whatsmeow.SetProxyOptions) error
 	AddEventHandler(handler whatsmeow.EventHandler) uint32
+	SendPeerMessage(ctx context.Context, message *waE2E.Message) (whatsmeow.SendResponse, error)
+	BuildHistorySyncRequest(lastKnown *types.MessageInfo, count int) *waE2E.Message
+	ParseWebMessage(chat types.JID, message *waWeb.WebMessageInfo) (*events.Message, error)
 	OwnJID() types.JID
 	// OwnLID is the account's own LID, or EmptyJID when not yet known.
 	OwnLID() types.JID

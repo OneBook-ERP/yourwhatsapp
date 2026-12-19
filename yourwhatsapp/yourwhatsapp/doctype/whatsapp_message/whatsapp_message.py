@@ -26,13 +26,13 @@ class WhatsAppMessage(Document):
 			self.status = "Received"
 
 	def validate(self):
-		self._link_crm_reference()
+		self.link_crm_reference()
 
 	def _prepare_outgoing(self):
 		self._validate_media_attached()
 		self.message_type = "Template" if self.use_template else "Manual"
 		# Before resolution: a template reads from the matched Lead/Deal.
-		self._link_crm_reference()
+		self.link_crm_reference()
 		self._fill_template_parameters()
 		if not self.whatsapp_account:
 			self.whatsapp_account = pick_account(recipient=self.to)
@@ -62,7 +62,7 @@ class WhatsAppMessage(Document):
 		if values:
 			self.template_parameters = json.dumps(values)
 
-	def _link_crm_reference(self):
+	def link_crm_reference(self):
 		"""Link the customer's CRM Lead/Deal/Contact from the stored digits.
 
 		CRM's own validate hook parses bare digits with India as the default

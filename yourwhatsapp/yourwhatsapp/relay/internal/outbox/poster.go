@@ -11,6 +11,7 @@ import (
 
 const (
 	MethodInbound      = "inbound_message"
+	MethodHistory      = "history_message"
 	MethodStatus       = "message_status"
 	MethodQR           = "update_qr"
 	MethodAccountEvent = "account_event"

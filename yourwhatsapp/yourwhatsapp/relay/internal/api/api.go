@@ -38,6 +38,7 @@ type Manager interface {
 	Resume(ctx context.Context, id string, proxy *string) (string, error)
 	Logout(ctx context.Context, id string) error
 	Send(ctx context.Context, req session.SendRequest) *session.SendError
+	RequestHistory(ctx context.Context, req session.HistoryRequest) *session.SendError
 	Connected() int
 }
 
@@ -72,6 +73,7 @@ func NewHandler(m Manager, st *store.Store, cs *claim.State, log *slog.Logger, v
 	mux.Handle("POST /session/{id}/resume", h.auth(h.resume))
 	mux.Handle("POST /session/{id}/logout", h.auth(h.logout))
 	mux.Handle("POST /message/send", h.auth(h.send))
+	mux.Handle("POST /session/{id}/history", h.auth(h.history))
 	mux.Handle("GET /outbox/dead", h.auth(h.deadList))
 	mux.Handle("POST /outbox/dead/replay", h.auth(h.deadReplay))
 	return mux
@@ -357,6 +359,30 @@ func (h *handler) send(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, serr.HTTP, serr.Code, serr.Detail)
 	}
+}
+
+type historyBody struct {
+	Number    string `json:"number"`
+	MessageID string `json:"message_id"`
+	FromMe    bool   `json:"from_me"`
+	Timestamp int64  `json:"timestamp"`
+	Count     int    `json:"count"`
+}
+
+func (h *handler) history(w http.ResponseWriter, r *http.Request) {
+	var b historyBody
+	if !decodeBody(w, r, &b, false) {
+		return
+	}
+	serr := h.m.RequestHistory(r.Context(), session.HistoryRequest{
+		SessionID: r.PathValue("id"), Number: b.Number, MessageID: b.MessageID,
+		FromMe: b.FromMe, Timestamp: time.Unix(b.Timestamp, 0), Count: b.Count,
+	})
+	if serr != nil {
+		writeError(w, serr.HTTP, serr.Code, serr.Detail)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"state": "requested"})
 }
 
 func (h *handler) deadList(w http.ResponseWriter, r *http.Request) {

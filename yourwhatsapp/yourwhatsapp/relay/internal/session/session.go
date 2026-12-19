@@ -308,6 +308,8 @@ func (s *Session) handleEvent(evt any) {
 		s.onMessage(e)
 	case *events.Receipt:
 		s.onReceipt(e)
+	case *events.HistorySync:
+		s.onHistorySync(e)
 	}
 }
 
