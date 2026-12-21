@@ -445,6 +445,10 @@ func (s *Session) reconnectAfterBan() {
 }
 
 func (s *Session) onMessage(e *events.Message) {
+	if e.Info.IsFromMe {
+		s.forwardOwnMessage(e)
+		return
+	}
 	p, media, ok := convert.Inbound(s.id, e, s.resolvePN)
 	if !ok {
 		return

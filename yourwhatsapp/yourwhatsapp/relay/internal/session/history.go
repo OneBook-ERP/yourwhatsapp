@@ -89,3 +89,17 @@ func (s *Session) forwardHistoryMessage(chat types.JID, message *waWeb.WebMessag
 	}
 	s.callback(outbox.MethodHistory, p)
 }
+
+// forwardOwnMessage stores a message typed on the phone itself as it happens.
+// It goes the way old messages do (history_message): kept with its real time
+// and de-duplicated by id, but with no notification and no reply logic.
+func (s *Session) forwardOwnMessage(evt *events.Message) {
+	p, media, ok := convert.History(s.id, evt, s.resolvePN)
+	if !ok {
+		return
+	}
+	if media != nil {
+		s.attachMedia(&p.InboundPayload, media)
+	}
+	s.callback(outbox.MethodHistory, p)
+}

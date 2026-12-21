@@ -35,6 +35,8 @@ type WAClient interface {
 	BuildHistorySyncRequest(lastKnown *types.MessageInfo, count int) *waE2E.Message
 	ParseWebMessage(chat types.JID, message *waWeb.WebMessageInfo) (*events.Message, error)
 	OwnJID() types.JID
+	// GetAllContacts reads the names already cached in the device store; it asks WhatsApp for nothing.
+	GetAllContacts(ctx context.Context) (map[types.JID]types.ContactInfo, error)
 	// OwnLID is the account's own LID, or EmptyJID when not yet known.
 	OwnLID() types.JID
 }
@@ -62,3 +64,7 @@ func (c *whatsmeowClient) OwnJID() types.JID {
 }
 
 func (c *whatsmeowClient) OwnLID() types.JID { return c.Store.GetLID() }
+
+func (c *whatsmeowClient) GetAllContacts(ctx context.Context) (map[types.JID]types.ContactInfo, error) {
+	return c.Store.Contacts.GetAllContacts(ctx)
+}

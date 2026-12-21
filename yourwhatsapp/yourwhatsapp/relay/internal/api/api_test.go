@@ -13,6 +13,7 @@ import (
 
 	"yourwhatsapp/relay/internal/claim"
 	"yourwhatsapp/relay/internal/config"
+	"yourwhatsapp/relay/internal/convert"
 	"yourwhatsapp/relay/internal/phone"
 	"yourwhatsapp/relay/internal/session"
 	"yourwhatsapp/relay/internal/store"
@@ -29,6 +30,8 @@ type fakeManager struct {
 	sendReq    session.SendRequest
 	historyReq session.HistoryRequest
 	historyErr *session.SendError
+	contacts   []convert.Contact
+	contactErr *session.SendError
 }
 
 func (f *fakeManager) Start(_ context.Context, id string, proxy *string) (string, error) {
@@ -54,6 +57,10 @@ func (f *fakeManager) Send(_ context.Context, req session.SendRequest) *session.
 func (f *fakeManager) RequestHistory(_ context.Context, req session.HistoryRequest) *session.SendError {
 	f.historyReq = req
 	return f.historyErr
+}
+
+func (f *fakeManager) ListContacts(context.Context, string) ([]convert.Contact, *session.SendError) {
+	return f.contacts, f.contactErr
 }
 
 // newServer serves an env-mode relay keyed with testKey.
@@ -324,6 +331,31 @@ func TestHistoryErrorMapping(t *testing.T) {
 func TestHistoryNeedsAPIKey(t *testing.T) {
 	h, _ := newServer(t, &fakeManager{})
 	if rec := do(h, "POST", "/session/a/history", `{}`, false); rec.Code != 401 {
+		t.Fatalf("got %d", rec.Code)
+	}
+}
+
+func TestContactsListsPhoneBookNames(t *testing.T) {
+	fm := &fakeManager{contacts: []convert.Contact{{Number: "4570000001", Name: "Bo"}}}
+	h, _ := newServer(t, fm)
+	rec := do(h, "GET", "/session/a/contacts", "", true)
+	list, _ := decode(t, rec)["contacts"].([]any)
+	if rec.Code != 200 || len(list) != 1 || list[0].(map[string]any)["number"] != "4570000001" {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestContactsErrorMapping(t *testing.T) {
+	fm := &fakeManager{contactErr: &session.SendError{Code: session.CodeSessionUnavailable, HTTP: 409, Detail: "down"}}
+	h, _ := newServer(t, fm)
+	if rec := do(h, "GET", "/session/a/contacts", "", true); rec.Code != 409 {
+		t.Fatalf("got %d", rec.Code)
+	}
+}
+
+func TestContactsNeedAPIKey(t *testing.T) {
+	h, _ := newServer(t, &fakeManager{})
+	if rec := do(h, "GET", "/session/a/contacts", "", false); rec.Code != 401 {
 		t.Fatalf("got %d", rec.Code)
 	}
 }

@@ -68,6 +68,8 @@ type fakeClient struct {
 	pairPhone   string
 	afterSend   func(id string)   // run on its own goroutine, like whatsmeow's handler queue
 	connectErr  func(n int) error // n counts Connect calls from 1; non-nil fails that call
+	contacts    map[types.JID]types.ContactInfo
+	contactsErr error
 }
 
 func newFakeClient(dev *wastore.Device) *fakeClient {
@@ -461,4 +463,10 @@ func (f *fakeClient) ParseWebMessage(chat types.JID, web *waWeb.WebMessageInfo) 
 		},
 		Message: web.GetMessage(),
 	}, nil
+}
+
+func (f *fakeClient) GetAllContacts(context.Context) (map[types.JID]types.ContactInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.contacts, f.contactsErr
 }

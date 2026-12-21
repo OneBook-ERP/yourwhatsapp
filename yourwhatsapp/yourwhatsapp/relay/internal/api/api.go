@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"yourwhatsapp/relay/internal/claim"
+	"yourwhatsapp/relay/internal/convert"
 	"yourwhatsapp/relay/internal/outbox"
 	"yourwhatsapp/relay/internal/phone"
 	"yourwhatsapp/relay/internal/session"
@@ -39,6 +40,7 @@ type Manager interface {
 	Logout(ctx context.Context, id string) error
 	Send(ctx context.Context, req session.SendRequest) *session.SendError
 	RequestHistory(ctx context.Context, req session.HistoryRequest) *session.SendError
+	ListContacts(ctx context.Context, sessionID string) ([]convert.Contact, *session.SendError)
 	Connected() int
 }
 
@@ -74,6 +76,7 @@ func NewHandler(m Manager, st *store.Store, cs *claim.State, log *slog.Logger, v
 	mux.Handle("POST /session/{id}/logout", h.auth(h.logout))
 	mux.Handle("POST /message/send", h.auth(h.send))
 	mux.Handle("POST /session/{id}/history", h.auth(h.history))
+	mux.Handle("GET /session/{id}/contacts", h.auth(h.contacts))
 	mux.Handle("GET /outbox/dead", h.auth(h.deadList))
 	mux.Handle("POST /outbox/dead/replay", h.auth(h.deadReplay))
 	return mux
@@ -383,6 +386,15 @@ func (h *handler) history(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"state": "requested"})
+}
+
+func (h *handler) contacts(w http.ResponseWriter, r *http.Request) {
+	list, serr := h.m.ListContacts(r.Context(), r.PathValue("id"))
+	if serr != nil {
+		writeError(w, serr.HTTP, serr.Code, serr.Detail)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"contacts": list})
 }
 
 func (h *handler) deadList(w http.ResponseWriter, r *http.Request) {
