@@ -463,6 +463,14 @@ func (s *Session) onMessage(e *events.Message) {
 // its declared size, or by the downloaded size when none is declared) is
 // replaced by a note in the text so the message itself still arrives.
 func (s *Session) attachMedia(p *convert.InboundPayload, media whatsmeow.DownloadableMessage) {
+	s.downloadMedia(p, media)
+	if p.TextFallback != "" && p.MediaBase64 == "" {
+		p.ContentType, p.Message = "text", p.TextFallback
+		p.MediaMimetype, p.MediaFilename = "", ""
+	}
+}
+
+func (s *Session) downloadMedia(p *convert.InboundPayload, media whatsmeow.DownloadableMessage) {
 	if sized, ok := media.(interface{ GetFileLength() uint64 }); ok && s.overMediaCap(int64(sized.GetFileLength())) {
 		s.dropOversizeMedia(p, int64(sized.GetFileLength()))
 		return

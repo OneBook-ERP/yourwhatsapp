@@ -142,10 +142,30 @@ func TestInboundQuotedReply(t *testing.T) {
 	}
 }
 
-func TestInboundStickerPlaceholder(t *testing.T) {
-	p, media, ok := Inbound("s1", msgEvt(pn("1"), &waE2E.Message{StickerMessage: &waE2E.StickerMessage{}}), noResolve)
-	if !ok || media != nil || p.ContentType != "text" || p.Message != "[sticker]" {
+func TestInboundStickerArrivesAsAWebpImageWithAFallbackText(t *testing.T) {
+	m := &waE2E.Message{StickerMessage: &waE2E.StickerMessage{Mimetype: proto.String("image/webp")}}
+	p, media, ok := Inbound("s1", msgEvt(pn("1"), m), noResolve)
+	if !ok || media == nil || p.ContentType != "image" || p.Message != "" {
+		t.Fatalf("ok=%v media=%v %+v", ok, media, p)
+	}
+	if p.MediaFilename != "sticker.webp" || p.MediaMimetype != "image/webp" || p.TextFallback != "[sticker]" {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestInboundStickerWithoutMimetypeDefaultsToWebp(t *testing.T) {
+	p, _, ok := Inbound("s1", msgEvt(pn("1"), &waE2E.Message{StickerMessage: &waE2E.StickerMessage{}}), noResolve)
+	if !ok || p.MediaMimetype != "image/webp" || p.MediaFilename != "sticker.webp" {
 		t.Fatalf("ok=%v %+v", ok, p)
+	}
+}
+
+func TestHistoryStickerKeepsItsMedia(t *testing.T) {
+	e := msgEvt(pn("1"), &waE2E.Message{StickerMessage: &waE2E.StickerMessage{}})
+	e.Info.IsFromMe = true
+	p, media, ok := History("s1", e, noResolve)
+	if !ok || media == nil || !p.FromMe || p.ContentType != "image" || p.MediaFilename != "sticker.webp" {
+		t.Fatalf("ok=%v media=%v %+v", ok, media, p)
 	}
 }
 

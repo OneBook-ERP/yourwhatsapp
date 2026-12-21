@@ -24,7 +24,15 @@ type InboundPayload struct {
 	MediaBase64      string `json:"media_base64,omitempty"`
 	MediaMimetype    string `json:"media_mimetype,omitempty"`
 	MediaFilename    string `json:"media_filename,omitempty"`
+
+	// TextFallback replaces the message when its media cannot be delivered.
+	TextFallback string `json:"-"`
 }
+
+const (
+	StickerFilename    = "sticker.webp"
+	StickerPlaceholder = "[sticker]"
+)
 
 // IsDirectChat reports whether the JID is a one-to-one chat address.
 func IsDirectChat(jid types.JID) bool {
@@ -69,6 +77,7 @@ func convertDirect(sessionID string, evt *events.Message, resolvePN func(types.J
 		media = content.media
 		p.MediaMimetype = content.mimetype
 		p.MediaFilename = content.filename
+		p.TextFallback = content.fallback
 		if p.MediaFilename == "" {
 			p.MediaFilename = evt.Info.ID + extensionFor(content.mimetype)
 		}
@@ -102,6 +111,7 @@ type content struct {
 	media       whatsmeow.DownloadableMessage
 	mimetype    string
 	filename    string
+	fallback    string
 }
 
 func extractContent(msg *waE2E.Message) (c content, ok bool) {
@@ -113,18 +123,18 @@ func extractContent(msg *waE2E.Message) (c content, ok bool) {
 		return content{contentType: "text", text: m.GetText(), contextInfo: m.GetContextInfo()}, true
 	case msg.ImageMessage != nil:
 		m := msg.ImageMessage
-		return content{"image", m.GetCaption(), m.GetContextInfo(), m, m.GetMimetype(), ""}, true
+		return content{"image", m.GetCaption(), m.GetContextInfo(), m, m.GetMimetype(), "", ""}, true
 	case msg.VideoMessage != nil:
 		m := msg.VideoMessage
-		return content{"video", m.GetCaption(), m.GetContextInfo(), m, m.GetMimetype(), ""}, true
+		return content{"video", m.GetCaption(), m.GetContextInfo(), m, m.GetMimetype(), "", ""}, true
 	case msg.AudioMessage != nil:
 		m := msg.AudioMessage
-		return content{"audio", "", m.GetContextInfo(), m, m.GetMimetype(), ""}, true
+		return content{"audio", "", m.GetContextInfo(), m, m.GetMimetype(), "", ""}, true
 	case msg.DocumentMessage != nil:
 		m := msg.DocumentMessage
-		return content{"document", m.GetCaption(), m.GetContextInfo(), m, m.GetMimetype(), m.GetFileName()}, true
+		return content{"document", m.GetCaption(), m.GetContextInfo(), m, m.GetMimetype(), m.GetFileName(), ""}, true
 	case msg.StickerMessage != nil:
-		return placeholder("[sticker]", msg.StickerMessage.GetContextInfo()), true
+		return stickerContent(msg.StickerMessage), true
 	case msg.LocationMessage != nil:
 		return placeholder("[location]", msg.LocationMessage.GetContextInfo()), true
 	case msg.LiveLocationMessage != nil:
@@ -162,6 +172,16 @@ func hasUserContent(msg *waE2E.Message) bool {
 	rest.GroupRootKeyShare = nil
 	rest.RootSecretDistributeMessage = nil
 	return proto.Size(rest) > 0
+}
+
+// stickerContent sends a sticker as a WebP image named sticker.webp; the
+// "[sticker]" text stands in when the download fails.
+func stickerContent(m *waE2E.StickerMessage) content {
+	mimetype := m.GetMimetype()
+	if mimetype == "" {
+		mimetype = "image/webp"
+	}
+	return content{"image", "", m.GetContextInfo(), m, mimetype, StickerFilename, StickerPlaceholder}
 }
 
 func placeholder(text string, ci *waE2E.ContextInfo) content {

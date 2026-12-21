@@ -272,6 +272,64 @@ func TestInboundMediaOverCapDeliversNote(t *testing.T) {
 	}
 }
 
+func inboundSticker(id string) *events.Message {
+	e := inboundImage(id)
+	e.Message = &waE2E.Message{StickerMessage: &waE2E.StickerMessage{Mimetype: proto.String("image/webp")}}
+	return e
+}
+
+func TestInboundStickerIsDownloadedAsAWebpImage(t *testing.T) {
+	h := newHarness(t)
+	fc := h.connected("A", testJID)
+	fc.download = []byte("webp-bytes")
+	fc.emit(inboundSticker("STK1"))
+
+	in := h.callbacks(outbox.MethodInbound)
+	if len(in) != 1 {
+		t.Fatalf("inbound = %v", in)
+	}
+	p := in[0]
+	if p["content_type"] != "image" || p["media_filename"] != "sticker.webp" || p["media_mimetype"] != "image/webp" ||
+		p["media_base64"] != base64.StdEncoding.EncodeToString([]byte("webp-bytes")) {
+		t.Errorf("payload = %v", p)
+	}
+}
+
+func TestStickerThatCannotBeDownloadedFallsBackToTheOldText(t *testing.T) {
+	h := newHarness(t)
+	fc := h.connected("A", testJID)
+	fc.downloadErr = errFake
+	fc.emit(inboundSticker("STK2"))
+
+	in := h.callbacks(outbox.MethodInbound)
+	if len(in) != 1 {
+		t.Fatalf("inbound = %v", in)
+	}
+	p := in[0]
+	if p["content_type"] != "text" || p["message"] != "[sticker]" {
+		t.Errorf("payload = %v", p)
+	}
+	for _, k := range []string{"media_base64", "media_mimetype", "media_filename"} {
+		if _, has := p[k]; has {
+			t.Errorf("%s present", k)
+		}
+	}
+}
+
+func TestAStickerSentFromThePhoneIsStoredAsHistoryWithItsImage(t *testing.T) {
+	h := newHarness(t)
+	fc := h.connected("A", testJID)
+	fc.download = []byte("webp-bytes")
+	e := inboundSticker("STK3")
+	e.Info.IsFromMe = true
+	fc.emit(e)
+
+	got := h.callbacks(outbox.MethodHistory)
+	if len(got) != 1 || got[0]["content_type"] != "image" || got[0]["media_filename"] != "sticker.webp" || got[0]["from_me"] != true {
+		t.Fatalf("history callbacks = %v", got)
+	}
+}
+
 func TestReceiptEnqueuesStatus(t *testing.T) {
 	h := newHarness(t)
 	fc := h.connected("A", testJID)

@@ -1,5 +1,5 @@
 from datetime import timedelta
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import frappe
 from frappe.utils import add_to_date, now_datetime
@@ -163,6 +163,80 @@ class TestRelayCallbacks(LiveSafeTestCase):
 		self.assertEqual(row.message, "hello\n[attachment could not be saved]")
 		self.assertFalse(row.attach)
 		self.assertFalse(frappe.db.exists("File", {"attached_to_name": name}))
+
+	def _inbound_sticker(self, **kwargs):
+		return api.inbound_message(
+			session_id=self.account.session_id,
+			from_number="15557654321",
+			content_type="image",
+			message="",
+			**kwargs,
+		)
+
+	def test_inbound_sticker_is_stored_privately_as_a_webp_image(self):
+		import base64
+
+		webp = b"RIFF\x1a\x00\x00\x00WEBPVP8L\x0d\x00\x00\x00/\x00\x00\x00\x10\x07\x10\x11\x11\x88\x88\xfe\x07\x00"
+		name = self._inbound_sticker(
+			message_id="IN-STK",
+			media_base64=base64.b64encode(webp).decode(),
+			media_mimetype="image/webp",
+			media_filename="sticker.webp",
+		)["name"]
+		row = frappe.db.get_value("WhatsApp Message", name, ["content_type", "attach"], as_dict=True)
+		self.assertEqual(row.content_type, "image")
+		self.assertTrue(row.attach.endswith(".webp"))
+		file_row = frappe.db.get_value(
+			"File",
+			{"attached_to_doctype": "WhatsApp Message", "attached_to_name": name},
+			["file_name", "is_private", "file_url"],
+			as_dict=True,
+		)
+		self.assertEqual(file_row.file_name, "sticker.webp")
+		self.assertEqual(file_row.is_private, 1)
+		self.assertTrue(file_row.file_url.startswith("/private/files/"))
+
+	def _save_sticker_under_extension_list(self, extensions):
+		import base64
+
+		frappe.db.set_single_value("System Settings", "allowed_file_extensions", extensions)
+		self.addCleanup(frappe.clear_cache)
+		message = frappe.get_doc(
+			{
+				"doctype": "WhatsApp Message",
+				"type": "Incoming",
+				"whatsapp_account": self.account.name,
+				"from": "15557654321",
+				"content_type": "image",
+				"message_id": "IN-STK-EXT",
+			}
+		).insert(ignore_permissions=True)
+		request = MagicMock(host="ssie.localhost")
+		with patch.object(frappe.local, "request", request, create=True):
+			api._save_inbound_media(
+				message.name, base64.b64encode(b"RIFFxxxxWEBP").decode(), "image/webp", "sticker.webp"
+			)
+		return frappe.db.get_value("WhatsApp Message", message.name, "attach")
+
+	def test_a_site_extension_list_without_webp_rejects_the_sticker_file(self):
+		from frappe.core.doctype.file.exceptions import FileTypeNotAllowed
+
+		with self.assertRaises(FileTypeNotAllowed):
+			self._save_sticker_under_extension_list("JPG\nPNG")
+
+	def test_a_site_extension_list_with_webp_stores_the_sticker(self):
+		self.assertTrue(self._save_sticker_under_extension_list("JPG\nWEBP"))
+
+	def test_inbound_sticker_without_media_keeps_the_placeholder_text(self):
+		name = api.inbound_message(
+			session_id=self.account.session_id,
+			from_number="15557654321",
+			message_id="IN-STK3",
+			content_type="text",
+			message="[sticker]",
+		)["name"]
+		row = frappe.db.get_value("WhatsApp Message", name, ["content_type", "message", "attach"], as_dict=True)
+		self.assertEqual((row.content_type, row.message, row.attach), ("text", "[sticker]", None))
 
 	def test_inbound_dedupe(self):
 		first = self._inbound(message_id="IN1")

@@ -137,19 +137,52 @@ def request_older_messages(account: str, number: str, count: int = BATCH_SIZE) -
 	return {"anchor": anchor.message_id}
 
 
-def fetch_older_messages(account: str, number: str, from_date: str | None = None, rounds: int = 5):
+def fetch_older_messages(
+	account: str,
+	number: str,
+	from_date: str | None = None,
+	rounds: int = 5,
+	requested_from: str | None = None,
+):
 	"""Background job: request batches until the chat reaches `from_date`, stops
-	growing, or `rounds` is used up."""
+	growing, or `rounds` is used up.
+
+	`requested_from` is the time of the anchor a caller already asked the phone about, so the first
+	round only waits for the answer. Other apps hear how the walk ended through `whatsapp_history_walk`.
+	"""
 	number = normalize_number(number)
 	limit = get_datetime(from_date) if from_date else None
-	for _round in range(min(cint(rounds) or 1, MAX_ROUNDS)):
-		oldest = get_oldest_message(number)
-		if not oldest or (limit and oldest.creation <= limit):
-			return
-		request_older_messages(account, number)
-		if not wait_for_older_message(number, oldest.creation):
-			return
-		time.sleep(random.uniform(*ROUND_PAUSE_SECONDS))
+	already_asked = get_datetime(requested_from) if requested_from else None
+	outcome = "finished"
+	try:
+		for _round in range(min(cint(rounds) or 1, MAX_ROUNDS)):
+			oldest = get_oldest_message(number)
+			if not oldest:
+				outcome = "nothing_older"
+				break
+			if limit and oldest.creation <= limit:
+				break
+			anchor_time = already_asked or oldest.creation
+			if not already_asked:
+				request_older_messages(account, number)
+			already_asked = None
+			if not wait_for_older_message(number, anchor_time):
+				outcome = "nothing_older"
+				break
+			time.sleep(random.uniform(*ROUND_PAUSE_SECONDS))
+	except Exception as exc:
+		run_walk_hooks(number, "failed", str(exc))
+		raise
+	run_walk_hooks(number, outcome)
+
+
+def run_walk_hooks(number: str, outcome: str, detail: str | None = None) -> None:
+	"""Tell other apps how a walk ended (hook `whatsapp_history_walk`); a failing handler is only logged."""
+	for method in frappe.get_hooks("whatsapp_history_walk"):
+		try:
+			frappe.get_attr(method)(number, outcome, detail)
+		except Exception:
+			frappe.log_error(title=f"WhatsApp history walk hook {method} failed for {number}")
 
 
 def wait_for_older_message(number: str, than) -> bool:
