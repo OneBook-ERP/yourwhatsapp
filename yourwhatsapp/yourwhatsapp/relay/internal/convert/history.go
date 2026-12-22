@@ -17,10 +17,11 @@ type HistoryPayload struct {
 
 // History converts a message from an on-demand history sync. Unlike Inbound
 // it keeps messages sent from the account's own side.
-func History(sessionID string, evt *events.Message, resolvePN func(types.JID) (types.JID, bool)) (p HistoryPayload, media whatsmeow.DownloadableMessage, ok bool) {
-	base, media, ok := convertDirect(sessionID, evt, resolvePN)
+func History(sessionID string, evt *events.Message, resolvePN func(types.JID) (types.JID, bool), own ...types.JID) (p HistoryPayload, media whatsmeow.DownloadableMessage, ok bool) {
+	fromOwn := IsOwn(evt, own...)
+	base, media, ok := convertDirect(sessionID, evt, resolvePN, fromOwn)
 	if !ok {
 		return p, nil, false
 	}
-	return HistoryPayload{InboundPayload: base, FromMe: evt.Info.IsFromMe, Timestamp: evt.Info.Timestamp.Unix()}, media, true
+	return HistoryPayload{InboundPayload: base, FromMe: fromOwn, Timestamp: evt.Info.Timestamp.Unix()}, media, true
 }

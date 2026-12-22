@@ -90,28 +90,37 @@ def to_system_datetime(unix_seconds: int) -> datetime:
 	return moment.astimezone(ZoneInfo(get_system_timezone())).replace(tzinfo=None)
 
 
-def get_oldest_message(number: str) -> dict | None:
-	"""The oldest stored message of this customer's chat that WhatsApp can anchor on."""
+def get_edge_message(number: str, newest: bool = False) -> dict | None:
+	"""The oldest (or newest) stored message of this customer's chat that WhatsApp can anchor on."""
 	candidates = []
 	for side in ({"type": "Incoming", "from": number}, {"type": "Outgoing", "to": number}):
 		rows = frappe.get_all(
 			"WhatsApp Message",
 			filters={**side, "message_id": ["is", "set"]},
 			fields=["message_id", "type", "creation", "whatsapp_account"],
-			order_by="creation asc",
+			order_by="creation desc" if newest else "creation asc",
 			limit=1,
 		)
 		candidates += rows
-	return min(candidates, key=lambda row: row.creation, default=None)
+	pick = max if newest else min
+	return pick(candidates, key=lambda row: row.creation, default=None)
 
 
-def request_older_messages(account: str, number: str, count: int = BATCH_SIZE) -> dict:
-	"""Ask the phone, through the relay, for messages before the oldest stored one."""
+def get_oldest_message(number: str) -> dict | None:
+	return get_edge_message(number)
+
+
+def get_newest_message(number: str) -> dict | None:
+	return get_edge_message(number, newest=True)
+
+
+def request_older_messages(account: str, number: str, count: int = BATCH_SIZE, anchor: dict | None = None) -> dict:
+	"""Ask the phone, through the relay, for messages before `anchor` (default: the oldest stored one)."""
 	number = normalize_number(number)
 	session_id, status = frappe.db.get_value("WhatsApp Account", account, ["session_id", "status"])
 	if status != "Active":
 		frappe.throw(_("{0} must be connected to fetch messages.").format(account))
-	anchor = get_oldest_message(number)
+	anchor = anchor or get_oldest_message(number)
 	if not anchor:
 		frappe.throw(_("No stored message to start from in this chat yet."))
 

@@ -80,7 +80,7 @@ func (s *Session) forwardHistoryMessage(chat types.JID, message *waWeb.WebMessag
 		s.log.Warn("history message not parsed", "error", err)
 		return
 	}
-	p, media, ok := convert.History(s.id, evt, s.resolvePN)
+	p, media, ok := convert.History(s.id, evt, s.resolvePN, s.ownIdentities()...)
 	if !ok {
 		return
 	}
@@ -94,7 +94,7 @@ func (s *Session) forwardHistoryMessage(chat types.JID, message *waWeb.WebMessag
 // It goes the way old messages do (history_message): kept with its real time
 // and de-duplicated by id, but with no notification and no reply logic.
 func (s *Session) forwardOwnMessage(evt *events.Message) {
-	p, media, ok := convert.History(s.id, evt, s.resolvePN)
+	p, media, ok := convert.History(s.id, evt, s.resolvePN, s.ownIdentities()...)
 	if !ok {
 		return
 	}

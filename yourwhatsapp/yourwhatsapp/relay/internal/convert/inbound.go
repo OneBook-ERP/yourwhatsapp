@@ -42,15 +42,44 @@ func IsDirectChat(jid types.JID) bool {
 // Inbound converts an incoming message into a Frappe payload. media is
 // non-nil when the message carries an attachment to download. ok is false for
 // messages the relay does not forward.
-func Inbound(sessionID string, evt *events.Message, resolvePN func(types.JID) (types.JID, bool)) (p InboundPayload, media whatsmeow.DownloadableMessage, ok bool) {
-	if evt.Info.IsFromMe {
+func Inbound(sessionID string, evt *events.Message, resolvePN func(types.JID) (types.JID, bool), own ...types.JID) (p InboundPayload, media whatsmeow.DownloadableMessage, ok bool) {
+	if IsOwn(evt, own...) {
 		return p, nil, false
 	}
-	return convertDirect(sessionID, evt, resolvePN)
+	return convertDirect(sessionID, evt, resolvePN, false)
+}
+
+// IsOwn reports whether the account itself sent the message. WhatsApp can
+// report a message typed on the phone with IsFromMe false (seen in LID
+// chats), so the sender is also compared with the account's own phone and
+// LID identities in own.
+func IsOwn(evt *events.Message, own ...types.JID) bool {
+	if evt.Info.IsFromMe {
+		return true
+	}
+	for _, sender := range []types.JID{evt.Info.Sender, evt.Info.SenderAlt} {
+		if isOneOf(sender, own) {
+			return true
+		}
+	}
+	return false
+}
+
+func isOneOf(jid types.JID, identities []types.JID) bool {
+	jid = jid.ToNonAD()
+	if jid.User == "" {
+		return false
+	}
+	for _, identity := range identities {
+		if identity.User != "" && identity.ToNonAD() == jid {
+			return true
+		}
+	}
+	return false
 }
 
 // convertDirect converts a 1:1 chat message in either direction.
-func convertDirect(sessionID string, evt *events.Message, resolvePN func(types.JID) (types.JID, bool)) (p InboundPayload, media whatsmeow.DownloadableMessage, ok bool) {
+func convertDirect(sessionID string, evt *events.Message, resolvePN func(types.JID) (types.JID, bool), fromOwn bool) (p InboundPayload, media whatsmeow.DownloadableMessage, ok bool) {
 	msg := evt.Message
 	if evt.IsEdit || msg == nil || !IsDirectChat(evt.Info.Chat) {
 		return p, nil, false
@@ -71,7 +100,7 @@ func convertDirect(sessionID string, evt *events.Message, resolvePN func(types.J
 		ReplyToMessageID: content.contextInfo.GetStanzaID(),
 	}
 	p.IsReply = p.ReplyToMessageID != ""
-	p.FromNumber, p.FromLID = senderNumber(evt, resolvePN)
+	p.FromNumber, p.FromLID = senderNumber(evt, resolvePN, fromOwn)
 
 	if content.media != nil {
 		media = content.media
@@ -85,15 +114,19 @@ func convertDirect(sessionID string, evt *events.Message, resolvePN func(types.J
 	return p, media, true
 }
 
-// senderNumber returns the digits to use as from_number and whether they are
-// a raw LID (no phone number could be found).
-func senderNumber(evt *events.Message, resolvePN func(types.JID) (types.JID, bool)) (digits string, isLID bool) {
+// senderNumber returns the digits of the customer in the chat and whether they
+// are a raw LID (no phone number could be found). For a message we sent, the
+// customer is the recipient, so SenderAlt (our own number) is never used.
+func senderNumber(evt *events.Message, resolvePN func(types.JID) (types.JID, bool), fromOwn bool) (digits string, isLID bool) {
 	chat := evt.Info.Chat
 	if chat.Server != types.HiddenUserServer {
 		return chat.User, false
 	}
-	// RecipientAlt is our own side of the chat, so only SenderAlt is trusted.
-	if alt := evt.Info.SenderAlt; alt.Server == types.DefaultUserServer && alt.User != "" {
+	alt := evt.Info.SenderAlt
+	if fromOwn {
+		alt = evt.Info.RecipientAlt
+	}
+	if alt.Server == types.DefaultUserServer && alt.User != "" {
 		return alt.User, false
 	}
 	if resolvePN != nil {

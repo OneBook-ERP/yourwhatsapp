@@ -445,11 +445,11 @@ func (s *Session) reconnectAfterBan() {
 }
 
 func (s *Session) onMessage(e *events.Message) {
-	if e.Info.IsFromMe {
+	if convert.IsOwn(e, s.ownIdentities()...) {
 		s.forwardOwnMessage(e)
 		return
 	}
-	p, media, ok := convert.Inbound(s.id, e, s.resolvePN)
+	p, media, ok := convert.Inbound(s.id, e, s.resolvePN, s.ownIdentities()...)
 	if !ok {
 		return
 	}
@@ -506,6 +506,11 @@ func (s *Session) dropOversizeMedia(p *convert.InboundPayload, size int64) {
 	}
 	p.ContentType, p.Message = "text", note
 	p.MediaMimetype, p.MediaFilename = "", ""
+}
+
+// ownIdentities are the account's own phone and LID JIDs.
+func (s *Session) ownIdentities() []types.JID {
+	return []types.JID{s.client.OwnJID(), s.client.OwnLID()}
 }
 
 func (s *Session) resolvePN(lid types.JID) (types.JID, bool) {

@@ -363,3 +363,62 @@ func TestReplyContextIgnoresMissingFields(t *testing.T) {
 		t.Fatalf("empty quoted text: %v", ctx)
 	}
 }
+
+func TestIsOwnTrustsIsFromMe(t *testing.T) {
+	e := msgEvt(pn("1"), &waE2E.Message{Conversation: proto.String("hi")})
+	e.Info.IsFromMe = true
+	if !IsOwn(e) {
+		t.Fatal("IsFromMe must count as ours")
+	}
+}
+
+func TestIsOwnRecognisesOurPhoneAndLIDAsSender(t *testing.T) {
+	own := []types.JID{types.NewADJID("919876543210", 0, 5), lid("555")}
+	for name, sender := range map[string]types.JID{
+		"phone":        pn("919876543210"),
+		"phone device": types.NewADJID("919876543210", 0, 7),
+		"lid":          lid("555"),
+	} {
+		e := msgEvt(lid("777"), &waE2E.Message{Conversation: proto.String("hi")})
+		e.Info.Sender = sender
+		if !IsOwn(e, own...) {
+			t.Errorf("%s: sender is ours but IsOwn is false", name)
+		}
+	}
+	e := msgEvt(lid("777"), &waE2E.Message{Conversation: proto.String("hi")})
+	e.Info.Sender = lid("999")
+	e.Info.SenderAlt = pn("919876543210")
+	if !IsOwn(e, own...) {
+		t.Error("SenderAlt equal to our phone must count as ours")
+	}
+}
+
+func TestIsOwnIsFalseForTheCustomerAndWithoutIdentities(t *testing.T) {
+	e := msgEvt(lid("777"), &waE2E.Message{Conversation: proto.String("hi")})
+	if IsOwn(e, pn("919876543210"), lid("555")) {
+		t.Error("customer message counted as ours")
+	}
+	e.Info.Sender = types.EmptyJID
+	if IsOwn(e, types.EmptyJID, types.EmptyJID) {
+		t.Error("empty sender matched empty identities")
+	}
+}
+
+func TestInboundDropsAMessageOurOwnLIDSent(t *testing.T) {
+	e := msgEvt(lid("777"), &waE2E.Message{Conversation: proto.String("hi")})
+	e.Info.Sender = lid("555")
+	if _, _, ok := Inbound("s1", e, noResolve, lid("555")); ok {
+		t.Fatal("expected drop")
+	}
+}
+
+func TestHistoryOfAnOwnMessageNeverTakesOurNumberAsTheCustomer(t *testing.T) {
+	e := msgEvt(lid("777"), &waE2E.Message{Conversation: proto.String("hi")})
+	e.Info.Sender = lid("555")
+	e.Info.SenderAlt = pn("919876543210")
+	e.Info.RecipientAlt = pn("919000000001")
+	p, _, ok := History("s1", e, noResolve, lid("555"), pn("919876543210"))
+	if !ok || !p.FromMe || p.FromNumber != "919000000001" || p.FromLID {
+		t.Fatalf("ok=%v %+v", ok, p)
+	}
+}
